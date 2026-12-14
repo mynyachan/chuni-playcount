@@ -2,7 +2,6 @@
   const STORAGE_KEY = "chuni_playcount_db_v5";
   const CONST_URL = "https://reiwa.f5.si/chunirec_all.json";
   const GENRE_BASE = "https://new.chunithm-net.com/chuni-mobile/html/mobile/record/musicGenre";
-  const GENRE_URL = `${GENRE_BASE}/master`;
   const LOG_URL = "https://new.chunithm-net.com/chuni-mobile/html/mobile/record/playlog";
 
   const existing = document.getElementById("chuni-launcher-overlay");
@@ -20,58 +19,71 @@
   const saveDB = () => localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const diffMap = { bg_basic: "BAS", bg_advanced: "ADV", bg_expert: "EXP", bg_master: "MAS", bg_ultima: "ULT" };
-  const diffPaths = [
-    { diff: "BAS", path: "basic" },
-    { diff: "ADV", path: "advanced" },
-    { diff: "EXP", path: "expert" },
-    { diff: "MAS", path: "master" },
-    { diff: "ULT", path: "ultima" }
-  ];
+  const genreEndpoints = ["basic", "advanced", "expert", "master", "ultima"];
 
-  // 難易度別一覧ページ（5ページ）から全譜面のハイスコアを一括取得して既存レコードに反映する関数
-  const syncAllHighScores = async (onProgress) => {
-    const scoreByIdx = new Map();
-    const scoreByTitle = new Map();
-
-    for (let i = 0; i < diffPaths.length; i++) {
-      const { diff, path } = diffPaths[i];
-      if (onProgress) onProgress(`スコア一覧を取得中 (${diff}: ${i + 1}/5)...`, 20 + i * 15);
-      try {
-        const res = await fetch(`${GENRE_BASE}/${path}`);
-        const html = await res.text();
-        if (html.includes("ログイン") && !html.includes("music_title")) {
-          throw new Error("SESSION_EXPIRED");
-        }
-        const docRes = new DOMParser().parseFromString(html, "text/html");
-        docRes.querySelectorAll('form[action*="sendMusicDetail"], .musiclist_box').forEach((el) => {
-          const box = el.matches(".musiclist_box") ? el : el.closest(".musiclist_box") || el;
-          const idx = box.querySelector('input[name="idx"]')?.value || null;
-          const title = box.querySelector(".music_title")?.textContent.trim() || null;
-          const scoreText = box.querySelector(".play_musicdata_highscore .text_b")?.textContent || "";
-          const score = parseInt(scoreText.replace(/[^0-9]/g, ""), 10) || 0;
-          if (score > 0) {
-            if (idx) scoreByIdx.set(`${idx}_${diff}`, score);
-            if (title) scoreByTitle.set(`${title}_${diff}`, score);
-          }
-        });
-      } catch (e) {
-        if (e.message === "SESSION_EXPIRED") throw e;
+  // 全5難易度の一覧ページからプレイ履歴のある全楽曲(idx)を重複なしで収集する
+  const collectAllSongForms = async (onProgress) => {
+    const songMap = new Map();
+    for (let i = 0; i < genreEndpoints.length; i++) {
+      const ep = genreEndpoints[i];
+      if (onProgress) onProgress(`曲リスト収集中 (${ep.toUpperCase()}: ${i + 1}/5)...`, i + 1);
+      const res = await fetch(`${GENRE_BASE}/${ep}`);
+      const html = await res.text();
+      if (html.includes("ログイン") && !html.includes("sendMusicDetail")) {
+        throw new Error("SESSION_EXPIRED");
       }
-      await sleep(150);
+      const listDoc = new DOMParser().parseFromString(html, "text/html");
+      listDoc.querySelectorAll('form[action*="sendMusicDetail"]').forEach((form) => {
+        const idx = form.querySelector('input[name="idx"]')?.value;
+        const title = form.querySelector(".music_title")?.textContent.trim() || "不明";
+        if (idx && !songMap.has(idx)) {
+          songMap.set(idx, {
+            idx,
+            title,
+            action: form.action,
+            params: new URLSearchParams(new FormData(form)).toString()
+          });
+        }
+      });
+      await sleep(120);
     }
+    return Array.from(songMap.values());
+  };
 
-    let matched = 0;
-    db.records.forEach((r) => {
-      const s =
-        (r.idx && scoreByIdx.get(`${r.idx}_${r.diff}`)) ||
-        (r.title && scoreByTitle.get(`${r.title}_${r.diff}`)) ||
-        null;
-      if (s !== null) {
-        r.score = s;
-        matched++;
+  // 曲詳細HTMLの .music_box から各難易度のプレイ回数とハイスコアを確実に抽出する
+  const parseMusicBoxes = (docRes, idx, title) => {
+    const results = [];
+    docRes.querySelectorAll(".music_box").forEach((box) => {
+      let diffName = "UNK";
+      for (const [cls, label] of Object.entries(diffMap)) {
+        if (box.classList.contains(cls)) diffName = label;
+      }
+
+      let count = 0;
+      let score = 0;
+
+      // 行単位でラベルと数値をペア抽出
+      box.querySelectorAll(".block_underline, .musicdata_score_block, tr, div").forEach((row) => {
+        const titleEl = row.querySelector(":scope > .musicdata_score_title");
+        const numEl = row.querySelector(":scope > .musicdata_score_num");
+        if (!titleEl || !numEl) return;
+        const labelTxt = titleEl.textContent.trim();
+        const numVal = parseInt((numEl.textContent || "0").replace(/[^0-9]/g, ""), 10) || 0;
+        if (labelTxt.includes("プレイ回数")) count = numVal;
+        else if (labelTxt.includes("ハイスコア") || labelTxt.includes("SCORE")) score = numVal;
+      });
+
+      // フォールバック: ボックス内のハイスコア専用クラスからも探索
+      if (score === 0) {
+        const hsEl = box.querySelector(".play_musicdata_highscore .text_b, .musicdata_score_highscore");
+        if (hsEl) score = parseInt((hsEl.textContent || "0").replace(/[^0-9]/g, ""), 10) || 0;
+      }
+
+      if (count > 0) {
+        results.push({ idx, title, diff: diffName, score, count });
       }
     });
-    return matched;
+    return results;
   };
 
   const overlay = document.createElement("div");
@@ -85,7 +97,7 @@
     "width:100%;padding:10px 14px;border-radius:6px;font-size:13px;font-weight:600;text-align:left;display:flex;justify-content:space-between;align-items:center;";
 
   overlay.innerHTML = `
-    <div style="width:92%;max-width:380px;background:#14171f;color:#e2e8f0;border:1px solid #2a303c;border-radius:8px;padding:18px;box-shadow:0 16px 40px rgba(0,0,0,0.65);">
+    <div style="width:92%;max-width:390px;background:#14171f;color:#e2e8f0;border:1px solid #2a303c;border-radius:8px;padding:18px;box-shadow:0 16px 40px rgba(0,0,0,0.65);">
       <div style="display:flex;justify-content:space-between;align-items:center;padding-bottom:12px;border-bottom:1px solid #242934;margin-bottom:12px;">
         <span style="font-size:14px;font-weight:700;letter-spacing:0.03em;color:#f8fafc;">CHUNITHM Playcount</span>
         <button id="cl-close" style="background:transparent;color:#94a3b8;border:1px solid #2a303c;border-radius:4px;padding:2px 8px;cursor:pointer;font-size:12px;">閉じる</button>
@@ -108,19 +120,15 @@
           <span style="font-size:11px;opacity:0.7;">別タブ</span>
         </button>
         <button id="cl-delta" ${!hasData ? "disabled" : ""} style="${btnBase}background:#1c202b;color:${hasData ? "#e2e8f0" : "#475569"};border:1px solid #2a303c;cursor:${hasData ? "pointer" : "not-allowed"};">
-          <span>履歴から差分更新（回数＋スコア）</span>
-          <span style="font-size:11px;color:#64748b;">数秒</span>
-        </button>
-        <button id="cl-score-sync" ${!hasData ? "disabled" : ""} style="${btnBase}background:#1c202b;color:${hasData ? "#e2e8f0" : "#475569"};border:1px solid #2a303c;cursor:${hasData ? "pointer" : "not-allowed"};">
-          <span>スコアのみ一括同期</span>
-          <span style="font-size:11px;color:#64748b;">約2秒</span>
+          <span>履歴から差分更新</span>
+          <span style="font-size:11px;color:#64748b;">playlog</span>
         </button>
         <button id="cl-resume" ${!hasData ? "disabled" : ""} style="${btnBase}background:#1c202b;color:${hasData ? "#e2e8f0" : "#475569"};border:1px solid #2a303c;cursor:${hasData ? "pointer" : "not-allowed"};">
           <span>未取得分の続きから取得</span>
-          <span style="font-size:11px;color:#64748b;">再開</span>
+          <span style="font-size:11px;color:#64748b;">MAS未プレイ含む</span>
         </button>
         <button id="cl-full" style="${btnBase}background:#1c202b;color:#e2e8f0;border:1px solid #2a303c;cursor:pointer;">
-          <span>全曲スキャン（新規取得）</span>
+          <span>全曲スキャン（全難易度・スコア込）</span>
           <span style="font-size:11px;color:#64748b;">全譜面</span>
         </button>
       </div>
@@ -510,21 +518,8 @@
     openViewerTab(`保存データ表示（${db.records.length} 譜面）`);
   };
 
-  document.getElementById("cl-score-sync").onclick = async () => {
-    setProgress("スコア一覧を読み込み中...", 10);
-    try {
-      const matched = await syncAllHighScores(setProgress);
-      db.updatedAt = new Date().toLocaleString("ja-JP");
-      saveDB();
-      showDoneButton(`スコア同期完了（${matched.toLocaleString()} 譜面反映）`);
-    } catch (e) {
-      alert("スコアの取得に失敗しました。ログイン状態を確認してください。");
-      overlay.remove();
-    }
-  };
-
   document.getElementById("cl-delta").onclick = async () => {
-    setProgress("プレイ履歴を取得中...", 10);
+    setProgress("プレイ履歴を取得中...", 20);
     try {
       const res = await fetch(LOG_URL);
       const docRes = new DOMParser().parseFromString(await res.text(), "text/html");
@@ -558,11 +553,10 @@
           }
         });
         if (newestKey) db.lastLogKey = newestKey;
+        db.updatedAt = new Date().toLocaleString("ja-JP");
+        saveDB();
       }
-      await syncAllHighScores(setProgress);
-      db.updatedAt = new Date().toLocaleString("ja-JP");
-      saveDB();
-      showDoneButton(newPlays.length > 0 ? `差分更新完了（+${newPlays.length}件・スコア同期済）` : "新規履歴なし（スコア同期済）");
+      showDoneButton(newPlays.length > 0 ? `差分更新完了（+${newPlays.length}件）` : "新規履歴なし");
     } catch (e) {
       alert("履歴の取得に失敗しました。ログイン状態を確認してください。");
       overlay.remove();
@@ -570,33 +564,16 @@
   };
 
   const runFullOrResume = async (isResume) => {
-    setProgress("曲一覧を取得中...", 2);
-    let listDoc;
+    setProgress("全難易度の曲一覧を収集中...", 1);
+    let allSongs;
     try {
-      const res = await fetch(GENRE_URL);
-      const html = await res.text();
-      if (html.includes("ログイン") && !html.includes("sendMusicDetail")) {
-        alert("セッションが切れています。再ログイン後に実行してください。");
-        overlay.remove();
-        return;
-      }
-      listDoc = new DOMParser().parseFromString(html, "text/html");
+      allSongs = await collectAllSongForms(setProgress);
     } catch (e) {
-      alert("一覧の取得に失敗しました。");
+      alert(e.message === "SESSION_EXPIRED" ? "セッションが切れています。再ログイン後に実行してください。" : "一覧の取得に失敗しました。");
       overlay.remove();
       return;
     }
 
-    const songMap = new Map();
-    listDoc.querySelectorAll('form[action*="sendMusicDetail"]').forEach((form) => {
-      const idx = form.querySelector('input[name="idx"]')?.value;
-      const title = form.querySelector(".music_title")?.textContent.trim() || "不明";
-      if (idx && !songMap.has(idx)) {
-        songMap.set(idx, { idx, title, action: form.action, params: new URLSearchParams(new FormData(form)).toString() });
-      }
-    });
-
-    const allSongs = Array.from(songMap.values());
     if (!isResume) { db.records = []; db.fetchedIdxList = []; }
     const fetchedSet = new Set(db.fetchedIdxList || []);
     const targetSongs = isResume ? allSongs.filter((s) => !fetchedSet.has(s.idx)) : allSongs;
@@ -625,24 +602,10 @@
             return;
           }
           const docRes = new DOMParser().parseFromString(html, "text/html");
-          const boxes = docRes.querySelectorAll(".music_box");
-          if (boxes.length > 0) {
+          if (docRes.querySelectorAll(".music_box").length > 0) {
             db.records = db.records.filter((r) => r.idx !== song.idx);
-            boxes.forEach((box) => {
-              let diffName = "UNK";
-              for (const [cls, label] of Object.entries(diffMap)) { if (box.classList.contains(cls)) diffName = label; }
-              let count = 0;
-              let score = 0;
-              box.querySelectorAll(".block_underline").forEach((row) => {
-                const labelEl = row.querySelector(".musicdata_score_title");
-                if (!labelEl) return;
-                const txt = labelEl.textContent;
-                const num = parseInt((row.querySelector(".musicdata_score_num")?.textContent || "0").replace(/[^0-9]/g, ""), 10) || 0;
-                if (txt.includes("プレイ回数")) count = num;
-                else if (txt.includes("ハイスコア")) score = num;
-              });
-              if (count > 0) db.records.push({ idx: song.idx, title: song.title, diff: diffName, score, count });
-            });
+            const parsed = parseMusicBoxes(docRes, song.idx, song.title);
+            db.records.push(...parsed);
             fetchedSet.add(song.idx);
             break;
           }
