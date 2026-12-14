@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CHUNITHM Playcount</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #0d1017; color: #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif; font-size: 13px; line-height: 1.5; }
+    header { background: #131720; border-bottom: 1px solid #232834; padding: 14px 24px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
+    header h1 { margin: 0; font-size: 15px; font-weight: 700; letter-spacing: 0.04em; color: #f8fafc; }
+    .meta-info { font-size: 12px; color: #64748b; font-variant-numeric: tabular-nums; }
+    .container { max-width: 1080px; margin: 0 auto; padding: 20px 16px 60px; }
+    .summary-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 14px; }
+    .summary-box { background: #131720; border: 1px solid #232834; border-radius: 6px; padding: 12px 14px; }
+    .summary-label { font-size: 11px; color: #64748b; margin-bottom: 2px; }
+    .summary-val { font-size: 18px; font-weight: 700; color: #f8fafc; font-variant-numeric: tabular-nums; }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; align-items: center; }
+    select, input[type="text"] { background: #131720; color: #e2e8f0; border: 1px solid #2a303c; border-radius: 5px; padding: 7px 10px; font-size: 12px; outline: none; }
+    select:focus, input[type="text"]:focus { border-color: #64748b; }
+    input[type="text"] { flex: 1; min-width: 160px; }
+    .btn { background: #1c202b; color: #cbd5e1; border: 1px solid #2a303c; border-radius: 5px; padding: 7px 12px; font-size: 12px; font-weight: 600; cursor: pointer; }
+    .btn:hover { background: #262b38; color: #fff; }
+    .sub-status { font-size: 12px; color: #64748b; margin-bottom: 10px; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6px; }
+    .table-wrap { background: #131720; border: 1px solid #232834; border-radius: 6px; overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; min-width: 560px; }
+    thead th { background: #181c26; color: #94a3b8; font-weight: 600; font-size: 11px; padding: 9px 12px; text-align: left; border-bottom: 1px solid #232834; position: sticky; top: 0; }
+    tbody tr { border-bottom: 1px solid #1d222d; }
+    tbody tr:last-child { border-bottom: none; }
+    tbody tr:hover { background: #191e29; }
+    tbody td { padding: 8px 12px; }
+    .col-rank { width: 52px; text-align: right; color: #64748b; font-variant-numeric: tabular-nums; }
+    .col-diff { width: 72px; text-align: center; }
+    .col-const { width: 68px; text-align: right; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 13px; color: #cbd5e1; }
+    .col-score { width: 105px; text-align: right; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 13px; font-variant-numeric: tabular-nums; }
+    .col-count { width: 84px; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; color: #f8fafc; }
+    .sc-sssp { color: #fde047; font-weight: 700; }
+    .sc-sss { color: #facc15; font-weight: 600; }
+    .sc-ss { color: #e2e8f0; }
+    .sc-norm { color: #94a3b8; }
+    .sc-none { color: #475569; }
+    .unk { color: #64748b; font-size: 11px; }
+    .diff-tag { display: inline-block; width: 42px; padding: 2px 0; border-radius: 3px; font-size: 10px; font-weight: 700; text-align: center; letter-spacing: 0.04em; }
+    .d-BAS { background: rgba(34, 197, 94, 0.16); color: #4ade80; border: 1px solid rgba(74, 222, 128, 0.3); }
+    .d-ADV { background: rgba(234, 179, 8, 0.16); color: #facc15; border: 1px solid rgba(250, 204, 21, 0.3); }
+    .d-EXP { background: rgba(239, 68, 68, 0.16); color: #f87171; border: 1px solid rgba(248, 113, 113, 0.3); }
+    .d-MAS { background: rgba(168, 85, 247, 0.18); color: #c084fc; border: 1px solid rgba(192, 132, 252, 0.35); }
+    .d-ULT { background: #090b10; color: #f8fafc; border: 1px solid #475569; }
+    .d-ALL { background: #1e293b; color: #94a3b8; border: 1px solid #334155; }
+    .empty-guide { padding: 40px 20px; text-align: center; color: #94a3b8; line-height: 1.8; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>CHUNITHM Playcount</h1>
+    <div class="meta-info" id="updated-at">Updated: -</div>
+  </header>
+  <div class="container">
+    <div class="summary-row">
+      <div class="summary-box"><div class="summary-label">合計プレイ回数</div><div class="summary-val" id="stat-total-plays">-</div></div>
+      <div class="summary-box"><div class="summary-label">対象譜面数</div><div class="summary-val" id="stat-total-charts">-</div></div>
+      <div class="summary-box"><div class="summary-label">最多プレイ</div><div class="summary-val" id="stat-top-count">-</div></div>
+    </div>
+    <div class="toolbar">
+      <select id="mode">
+        <option value="chart">譜面別</option>
+        <option value="song">楽曲合算</option>
+      </select>
+      <select id="diff">
+        <option value="ALL">全難易度</option>
+        <option value="ULT">ULT</option>
+        <option value="MAS">MAS</option>
+        <option value="EXP">EXP</option>
+        <option value="ADV">ADV</option>
+        <option value="BAS">BAS</option>
+      </select>
+      <select id="const-filter">
+        <option value="ALL">全定数</option>
+      </select>
+      <select id="sort">
+        <option value="count">回数順</option>
+        <option value="const">定数順</option>
+        <option value="score-desc">スコア高い順</option>
+        <option value="score-asc">スコア低い順</option>
+      </select>
+      <input type="text" id="search" placeholder="曲名フィルタ" />
+      <select id="limit">
+        <option value="100">100件</option>
+        <option value="300" selected>300件</option>
+        <option value="1000">1000件</option>
+        <option value="99999">全件</option>
+      </select>
+      <button id="btn-csv" class="btn">CSV出力</button>
+      <button id="btn-backup" class="btn">JSON保存</button>
+      <button id="btn-restore" class="btn">JSON読込</button>
+      <input type="file" id="restore-file" accept=".json" style="display:none" />
+    </div>
+    <div class="sub-status">
+      <span id="sync-status">ローカル保存データ表示中</span>
+      <span id="const-status">定数JSON読込中...</span>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th class="col-rank">#</th>
+            <th>曲名</th>
+            <th class="col-diff">難易度</th>
+            <th class="col-const">定数</th>
+            <th class="col-score">スコア</th>
+            <th class="col-count">回数</th>
+          </tr>
+        </thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      const STORAGE_KEY = "chuni_viewer_db_v1";
+      const CONST_URL = "https://reiwa.f5.si/chunirec_all.json";
+      const $ = (id) => document.getElementById(id);
+
+      let db = { updatedAt: null, records: [] };
+      try {
+        const saved = localStorage.getItem(STORAGE_KEY);
+        if (saved) db = JSON.parse(saved);
+      } catch (e) {}
+
+      const constDict = {};
+      let constLoaded = false;
+
+      const saveDB = () => localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
+
+      const resolveConstInfo = (r) => {
+        if (r.idx && constDict[`idx:${r.idx}_${r.diff}`]) return constDict[`idx:${r.idx}_${r.diff}`];
+        if (r.title && constDict[`title:${r.title}_${r.diff}`]) return constDict[`title:${r.title}_${r.diff}`];
+        return null;
+      };
+
+      const getConstBand = (c) => {
+        const floor = Math.floor(c);
+        const dec = Math.round((c - floor) * 10);
+        return dec >= 5 ? `${floor}+` : `${floor}`;
+      };
+
+      const getScoreClass = (s) => {
+        if (!s || s <= 0) return "sc-none";
+        if (s >= 1009000) return "sc-sssp";
+        if (s >= 1007500) return "sc-sss";
+        if (s >= 1000000) return "sc-ss";
+        return "sc-norm";
+      };
+
+      const rebuildConstFilters = () => {
+        const sel = $("const-filter");
+        const prev = sel.value;
+        sel.innerHTML = '<option value="ALL">全定数</option>';
+        if (!constLoaded || !db.records.length) return;
+
+        const allConstVals = new Set();
+        const allBands = new Set();
+        db.records.forEach((r) => {
+          const info = resolveConstInfo(r);
+          if (info) {
+            allConstVals.add(info.c);
+            allBands.add(getConstBand(info.c));
+          }
+        });
+
+        if (allBands.size > 0) {
+          const grpBand = document.createElement("optgroup");
+          grpBand.label = "レベル帯";
+          Array.from(allBands)
+            .sort((a, b) => parseFloat(b.replace("+", ".5")) - parseFloat(a.replace("+", ".5")))
+            .forEach((band) => {
+              const opt = document.createElement("option");
+              opt.value = `band:${band}`;
+              opt.textContent = `Lv.${band}`;
+              grpBand.appendChild(opt);
+            });
+          sel.appendChild(grpBand);
+
+          const grpExact = document.createElement("optgroup");
+          grpExact.label = "譜面定数";
+          Array.from(allConstVals)
+            .sort((a, b) => b - a)
+            .forEach((c) => {
+              const opt = document.createElement("option");
+              opt.value = `exact:${c.toFixed(1)}`;
+              opt.textContent = c.toFixed(1);
+              grpExact.appendChild(opt);
+            });
+          sel.appendChild(grpExact);
+        }
+        if ([...sel.options].some((o) => o.value === prev)) sel.value = prev;
+      };
+
+      let currentDisplayList = [];
+      const renderTable = () => {
+        $("updated-at").textContent = `Updated: ${db.updatedAt || "-"}`;
+        const records = db.records || [];
+
+        if (records.length === 0) {
+          $("stat-total-plays").textContent = "-";
+          $("stat-total-charts").textContent = "-";
+          $("stat-top-count").textContent = "-";
+          $("tbody").innerHTML = `<tr><td colspan="6" class="empty-guide">データがまだ保存されていません。<br>CHUNITHM-NETにログインした状態でブックマークレットを実行すると、ここにデータが自動転送・保存されます。</td></tr>`;
+          return;
+        }
+
+        const mode = $("mode").value;
+        const diff = $("diff").value;
+        const cFilter = $("const-filter").value;
+        const sortBy = $("sort").value;
+        const q = $("search").value.trim().toLowerCase();
+        const limit = parseInt($("limit").value, 10) || 300;
+
+        let list = [];
+        if (mode === "chart") {
+          $("diff").disabled = false;
+          $("const-filter").disabled = false;
+          $("sort").disabled = false;
+
+          list = records.filter((r) => {
+            if (r.count <= 0) return false;
+            if (diff !== "ALL" && r.diff !== diff) return false;
+            const info = resolveConstInfo(r);
+            if (cFilter !== "ALL") {
+              if (!info) return false;
+              if (cFilter.startsWith("band:")) {
+                if (getConstBand(info.c) !== cFilter.slice(5)) return false;
+              } else if (cFilter.startsWith("exact:")) {
+                if (info.c.toFixed(1) !== cFilter.slice(6)) return false;
+              }
+            }
+            if (q && !r.title.toLowerCase().includes(q)) return false;
+            return true;
+          });
+
+          if (sortBy === "const") {
+            list.sort((a, b) => {
+              const ca = resolveConstInfo(a)?.c ?? -1;
+              const cb = resolveConstInfo(b)?.c ?? -1;
+              return cb !== ca ? cb - ca : b.count - a.count;
+            });
+          } else if (sortBy === "score-desc") {
+            list.sort((a, b) => {
+              const sa = a.score || 0;
+              const sb = b.score || 0;
+              return sb !== sa ? sb - sa : b.count - a.count;
+            });
+          } else if (sortBy === "score-asc") {
+            list.sort((a, b) => {
+              const sa = a.score || 9999999;
+              const sb = b.score || 9999999;
+              return sa !== sb ? sa - sb : b.count - a.count;
+            });
+          } else {
+            list.sort((a, b) => b.count - a.count);
+          }
+        } else {
+          $("diff").disabled = true;
+          $("const-filter").disabled = true;
+          $("sort").disabled = true;
+          const map = new Map();
+          records.forEach((r) => {
+            if (r.count <= 0) return;
+            const key = r.idx || r.title;
+            if (!map.has(key)) map.set(key, { idx: r.idx, title: r.title, diff: "ALL", score: 0, count: 0 });
+            const item = map.get(key);
+            item.count += r.count;
+            if ((r.score || 0) > item.score) item.score = r.score;
+          });
+          list = Array.from(map.values()).filter((r) => !q || r.title.toLowerCase().includes(q));
+          list.sort((a, b) => b.count - a.count);
+        }
+
+        currentDisplayList = list;
+        const totalPlays = list.reduce((sum, r) => sum + r.count, 0);
+        $("stat-total-plays").textContent = totalPlays.toLocaleString();
+        $("stat-total-charts").textContent = list.length.toLocaleString();
+        $("stat-top-count").textContent = list.length > 0 ? list[0].count.toLocaleString() : "-";
+
+        $("tbody").innerHTML = list.slice(0, limit).map((r, i) => {
+          const info = mode === "chart" ? resolveConstInfo(r) : null;
+          const constHtml = info
+            ? `${info.c.toFixed(1)}${info.unk === 1 ? '<span class="unk">?</span>' : ""}`
+            : "-";
+          const scoreVal = r.score || 0;
+          const scoreHtml = scoreVal > 0 ? scoreVal.toLocaleString() : "-";
+          const scoreCls = getScoreClass(scoreVal);
+          return `
+            <tr>
+              <td class="col-rank">${i + 1}</td>
+              <td>${r.title}</td>
+              <td class="col-diff"><span class="diff-tag d-${r.diff}">${r.diff === "ALL" ? "MAX" : r.diff}</span></td>
+              <td class="col-const">${constHtml}</td>
+              <td class="col-score ${scoreCls}">${scoreHtml}</td>
+              <td class="col-count">${r.count}</td>
+            </tr>
+          `;
+        }).join("");
+      };
+
+      ["mode", "diff", "const-filter", "sort", "limit"].forEach((id) => $(id).onchange = renderTable);
+      $("search").oninput = renderTable;
+
+      $("btn-csv").onclick = () => {
+        const csv = "\uFEFF順位,曲名,難易度,定数,スコア,プレイ回数\n" +
+          currentDisplayList.map((r, i) => {
+            const info = r.diff === "ALL" ? null : resolveConstInfo(r);
+            const cStr = info ? info.c.toFixed(1) : "-";
+            const sStr = r.score && r.score > 0 ? r.score : "-";
+            return `${i + 1},"${r.title.replace(/"/g, '""')}",${r.diff},${cStr},${sStr},${r.count}`;
+          }).join("\n");
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8;" }));
+        a.download = "chunithm_playcount.csv";
+        a.click();
+      };
+
+      $("btn-backup").onclick = () => {
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(new Blob([JSON.stringify(db)], { type: "application/json" }));
+        a.download = `chuni_playcount_backup_${new Date().toISOString().slice(0, 10)}.json`;
+        a.click();
+      };
+
+      $("btn-restore").onclick = () => $("restore-file").click();
+      $("restore-file").onchange = (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+          try {
+            const parsed = JSON.parse(ev.target?.result || "{}");
+            if (!Array.isArray(parsed.records)) throw new Error("形式不正");
+            db = parsed;
+            saveDB();
+            rebuildConstFilters();
+            renderTable();
+            $("sync-status").textContent = `JSON復元完了（${db.records.length} 譜面）`;
+          } catch (err) {
+            alert("JSONファイルの読み込みに失敗しました。");
+          }
+        };
+        reader.readAsText(file);
+      };
+
+      // CHUNITHM-NET側（window.opener）からのデータ送信を受信して保存
+      window.addEventListener("message", (event) => {
+        if (event.origin !== "https://new.chunithm-net.com") return;
+        const payload = event.data;
+        if (!payload || payload.type !== "CHUNI_SYNC_DATA" || !payload.db) return;
+
+        db = {
+          updatedAt: payload.db.updatedAt || new Date().toLocaleString("ja-JP"),
+          records: payload.db.records || []
+        };
+        saveDB();
+        rebuildConstFilters();
+        renderTable();
+        $("sync-status").textContent = `${payload.message || "同期完了"}（${db.records.length.toLocaleString()} 譜面）`;
+        if (event.source) {
+          event.source.postMessage({ type: "CHUNI_SYNC_ACK" }, event.origin);
+        }
+      });
+
+      // 親ウィンドウ（CHUNITHM-NET）から開かれた場合は準備完了を通知
+      if (window.opener) {
+        window.opener.postMessage({ type: "CHUNI_VIEWER_READY" }, "https://new.chunithm-net.com");
+      }
+
+      renderTable();
+
+      fetch(CONST_URL, { cache: "no-cache" })
+        .then((res) => {
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          return res.json();
+        })
+        .then((arr) => {
+          if (!Array.isArray(arr)) throw new Error("Invalid JSON");
+          let songCount = 0;
+          arr.forEach((item) => {
+            if (!item || !item.meta || !item.data) return;
+            const idx = item.meta.idx ? String(item.meta.idx) : null;
+            const title = item.meta.title ? String(item.meta.title).trim() : null;
+            songCount++;
+
+            Object.entries(item.data).forEach(([diff, info]) => {
+              if (!info || info.const === undefined || info.const === null) return;
+              const entry = { c: Number(info.const), unk: Number(info.is_const_unknown || 0) };
+              if (idx) constDict[`idx:${idx}_${diff}`] = entry;
+              if (title) constDict[`title:${title}_${diff}`] = entry;
+            });
+          });
+          constLoaded = true;
+          rebuildConstFilters();
+          $("const-status").textContent = `定数データ: ${songCount.toLocaleString()} 曲読込完了`;
+          renderTable();
+        })
+        .catch(() => {
+          $("const-status").textContent = "定数データ取得失敗";
+        });
+    })();
+  </script>
+</body>
+</html>
